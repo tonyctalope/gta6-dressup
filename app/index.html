@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garde-robe GTA VI</title>
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">
+{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <aside id="left">
+    <div class="who" id="who"></div>
+    <nav id="cats"></nav>
+    <section id="outfit">
+      <h2>Tenue <span class="hist"><button id="b-undo" class="x" title="Annuler (Ctrl+Z)" aria-label="Annuler" disabled>↶</button><button id="b-redo" class="x" title="Rétablir (Ctrl+Y)" aria-label="Rétablir" disabled>↷</button></span> <span id="total"></span></h2>
+      <ul id="worn"></ul>
+      <div class="row">
+        <button id="b-default">Tenue d’origine</button>
+        <button id="b-random">Au hasard</button>
+        <button id="b-clear">Tout enlever</button>
+      </div>
+    </section>
+    <section id="game-outfits">
+      <h2>Tenues du jeu <span class="count" id="go-count"></span></h2>
+      <ul id="go-list"></ul>
+    </section>
+    <section id="saved">
+      <h2>Tenues enregistrées</h2>
+      <form id="save-form"><input id="save-name" placeholder="Nom de la tenue" maxlength="40"><button>Enregistrer</button></form>
+      <ul id="saved-list"></ul>
+    </section>
+  </aside>
+
+  <main id="stage">
+    <canvas id="view"></canvas>
+    <div class="overlay top-left" id="clips"></div>
+    <div class="overlay top-right">
+      <button id="b-hair" class="toggle on" title="Afficher ou masquer les cheveux">Cheveux</button>
+      <button id="b-rotate" class="toggle" title="Rotation automatique">Rotation</button>
+      <button id="b-shot" title="Enregistrer une image PNG">Capture</button>
+    </div>
+    <div class="overlay bottom-center" id="focus">
+      <button data-f="full">Plein pied</button><button data-f="head">Tête</button><button data-f="top">Buste</button><button data-f="bottom">Jambes</button><button data-f="feet">Pieds</button>
+    </div>
+    <div id="busy" hidden><span></span></div>
+    <div id="toast" hidden></div>
+  </main>
+
+  <aside id="right">
+    <header>
+      <h1 id="cat-title"></h1>
+      <input id="search" type="search" placeholder="Rechercher…" autocomplete="off">
+      <div class="tools">
+        <label class="check" title="Couleurs vendues en magasin ou portées par le personnage dans le jeu ; sans les vêtements portés seulement par des PNJ"><input type="checkbox" id="game-only"> Obtenables en jeu seulement</label>
+        <select id="sort" aria-label="Ordre des articles">
+          <option value="name">Par nom</option>
+          <option value="asc">Prix croissant</option>
+          <option value="desc">Prix décroissant</option>
+          <option value="sold">Vendus d’abord</option>
+        </select>
+      </div>
+      <div id="colours" role="group" aria-label="Filtrer par couleur"></div>
+    </header>
+    <div id="list"></div>
+  </aside>
+</div>
+<div id="tip" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

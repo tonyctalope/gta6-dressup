@@ -1,0 +1,18 @@
+# Game data never goes in git: indexes, exports, textures, thumbnails.
+/work
+/app/data
+/settings.json
+/wineprefix
+# SixNG checkout (see extractor/README.md)
+/SixNG
+# npm
+/app/node_modules
+__pycache__/
+*.pyc
+# anything extracted from the game, wherever it lands
+*.glb
+*.webp
+*.png
+*.dds
+*.rpf
+*.ttpf

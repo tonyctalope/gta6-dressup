@@ -1,0 +1,7 @@
+{
+  "game": "/path/to/GTA6",
+  "work": "work",
+  "sixng": "SixNG/target/release/sixng",
+  "sixng_exe": "SixNG/target/x86_64-pc-windows-gnu/release/sixng.exe",
+  "wineprefix": "wineprefix"
+}

@@ -1,0 +1,10 @@
+{
+  "name": "gta6-dressup",
+  "version": "1.0.0",
+  "description": "Garde-robe 3D de Jason et Lucia, construite depuis la copie du jeu de l'utilisateur",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "three": "^0.187.0"
+  }
+}

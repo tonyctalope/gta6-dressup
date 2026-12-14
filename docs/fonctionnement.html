@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fonctionnement de la garde-robe</title>
+<meta name="claude:search" content="Explication technique d'une garde-robe 3D locale : comment les vêtements sont extraits des fichiers d'un jeu, convertis, nommés et assemblés sur le squelette d'un personnage dans une page three.js. Schéma de la chaîne de traitement, démonstration interactive du masquage d'un vêtement porté sous un autre, limites et commandes pour tout reconstruire. Page sombre bleu profond, schémas au trait.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2540;--bg2:#0d2e4f;--bg3:#08203a;--ink:#ffffff;--soft:#b9cbe0;--sky:#8fd3ff;--pink:#ff5c8a;--line:rgba(143,211,255,.28)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.band>*{max-width:1240px;margin-inline:auto}
+.b2{background:var(--bg2)}.b3{background:var(--bg3)}
+h1{font-weight:300;font-size:clamp(36px,5.4vw,64px);line-height:1.05;margin:0 0 18px;letter-spacing:-.01em}
+h2{font-weight:300;font-size:clamp(30px,3.6vw,44px);line-height:1.08;margin:0 0 22px}
+h3{font-weight:600;font-size:19px;margin:0 0 6px;color:var(--sky)}
+p{margin:0 0 14px;max-width:68ch}
+.lead{font-size:clamp(18px,1.6vw,21px);color:var(--soft);max-width:62ch}
+a{color:var(--sky)}
+code{font-size:.92em;background:rgba(143,211,255,.1);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre,.scroll{overflow-x:auto}
+nav.scroll{display:flex;gap:6px 22px;flex-wrap:nowrap;padding:14px 0 0;font-size:15px}
+nav.scroll a{flex:none;color:var(--soft);text-decoration:none;border-bottom:1px solid var(--line);padding:6px 0}
+nav.scroll a:hover,nav.scroll a:focus-visible{color:var(--ink);border-color:var(--sky)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:28px 36px}
+.big{font-size:clamp(34px,4vw,52px);font-weight:300;line-height:1;color:var(--ink)}
+.big small{font-size:16px;color:var(--soft);display:block;margin-top:6px;font-weight:400;line-height:1.35}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,172px),1fr));gap:22px;margin:30px 0 8px}
+.figs .big b{color:var(--pink);font-weight:300}
+figure{margin:0}
+figcaption{color:var(--soft);font-size:15px;margin-top:10px;max-width:70ch}
+#flow{width:100%;display:block}
+#flow text{font-family:"Hanken Grotesk",system-ui,sans-serif}
+.map{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:18px 0 6px}
+.map div{border-top:2px solid var(--sky);padding-top:8px;font-size:15px;color:var(--soft)}
+.map b{display:block;color:var(--ink);font-size:17px}
+.demo{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:32px;align-items:center;margin:8px 0 34px}
+@media(max-width:820px){.demo{grid-template-columns:minmax(0,1fr)}}
+#cut{width:100%;height:auto;display:block;background:var(--bg3);border-radius:14px}
+.ctl{display:grid;gap:18px}
+.ctl label{display:grid;gap:6px;font-size:16px}
+.ctl output{color:var(--sky);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:44px;accent-color:var(--sky)}
+.check{display:flex!important;grid-template-columns:none;align-items:center;gap:12px;min-height:44px;cursor:pointer}
+.check input{width:22px;height:22px;accent-color:var(--sky)}
+:focus-visible{outline:2px solid var(--pink);outline-offset:3px}
+#count{font-size:clamp(28px,3vw,40px);font-weight:300;line-height:1.1}
+#count b{color:var(--pink);font-weight:400}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:22px}
+.steps li{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:4px 24px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:640px){.steps li{grid-template-columns:minmax(0,1fr)}}
+.steps li>b{font-weight:600;color:var(--sky)}
+.steps p{margin:0}
+.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:18px 40px;margin-top:6px}
+.limits div{border-left:3px solid var(--pink);padding-left:16px}
+.limits b{display:block;margin-bottom:2px}
+.cmd{position:relative;margin-top:16px}
+pre{background:#061a2e;border:1px solid var(--line);border-radius:10px;padding:18px 18px;margin:0;font:14px/1.7 ui-monospace,"JetBrains Mono",monospace;color:#dceaf7}
+pre .c{color:#7f9bb8}
+button{font:inherit;font-size:15px;color:var(--bg);background:var(--sky);border:0;border-radius:8px;padding:0 16px;min-height:44px;cursor:pointer}
+.cmd button{position:absolute;top:10px;right:10px;min-height:36px}
+.note{color:var(--soft);font-size:15px}
+.mask{font:14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;color:#dceaf7}
+.mask i{font-style:normal;color:var(--pink)}
+</style>
+</head>
+<body>
+
+<header class="band">
+  <div>
+    <h1>Comment la garde-robe 3D est fabriquée</h1>
+    <p class="lead">Tout part des fichiers du jeu sur ton disque. Un extracteur les convertit en modèles 3D, quatre scripts Python les trient et les nomment, puis une page three.js remet chaque vêtement sur le squelette du personnage. Rien ne quitte le PC : le serveur n'écoute que sur 127.0.0.1.</p>
+    <figure style="margin-top:30px">
+      <svg id="flow" role="img" aria-label="Chaîne de traitement : fichiers du jeu, SixNG, export.py, aliases.py, catalog.py, thumbs.py, appli three.js."></svg>
+      <figcaption>Chaque étape lit la sortie de la précédente. Seules les deux premières touchent aux fichiers du jeu ; tout le reste travaille sur des copies converties dans le dossier de travail.</figcaption>
+    </figure>
+    <div class="figs">
+      <div class="big"><b>570</b><small>pièces exportées pour Jason</small></div>
+      <div class="big"><b>687</b><small>pièces exportées pour Lucia</small></div>
+      <div class="big"><b>232</b><small>coupes, barbes, sourcils et cils, plus 37 teintures</small></div>
+      <div class="big"><b>803</b><small>tatouages vendus en salon, pour chacun des deux</small></div>
+      <div class="big">50 898<small>textures WebP, 8,7 Go</small></div>
+      <div class="big">≈ 5 Ko<small>par aperçu de couleur (256 × 256 px)</small></div>
+    </div>
+    <nav class="scroll" aria-label="Sections">
+      <a href="#jeu">Ce que le jeu stocke</a><a href="#couleurs">Toutes les couleurs</a><a href="#navigateur">Dans le navigateur</a><a href="#barbier">Le barbier</a><a href="#tatouages">Les tatouages</a><a href="#dessous">Ce qui est dessous</a><a href="#limites">Limites</a><a href="#reconstruire">Reconstruire</a>
+    </nav>
+  </div>
+</header>
+
+<section class="band b2" id="jeu">
+  <div>
+    <h2>Un vêtement du jeu, c'est un maillage et plusieurs jeux de textures</h2>
+    <div class="grid">
+      <div>
+        <h3>Le maillage (« drawable »)</h3>
+        <p>Un modèle 3D lié au squelette commun des personnages : chaque sommet suit jusqu'à 8 os, avec un poids pour chacun. Le même maillage sert à toutes les couleurs du vêtement.</p>
+        <p>Il existe en version « forme du corps » : Jason et Lucia ont chacun une silhouette réglée par le jeu. SixNG applique ce réglage à l'export (<code>--body-shape</code>), sinon le vêtement flotterait ou rentrerait dans le corps.</p>
+      </div>
+      <div>
+        <h3>Les variantes</h3>
+        <p>Une variante, c'est un jeu de textures par matière du maillage. Le jeu en définit pour les articles des magasins et pour les PNJ, souvent bien plus que ce qui est vendu.</p>
+        <div class="map">
+          <div><b>b</b>couleur de base</div>
+          <div><b>n</b>relief (normal map)</div>
+          <div><b>mr</b>rugosité et métal</div>
+          <div><b>o</b>occlusion</div>
+          <div><b>e</b>émission</div>
+        </div>
+      </div>
+      <div>
+        <h3>Les articles et leurs prix</h3>
+        <p>Un article de magasin pointe sur un couple (maillage, variante), avec un prix et les boutiques qui le vendent. Ces tables sont dans une partie de l'archive que seule la version Windows de SixNG sait lire, avec la table des matières du jeu : prepare.py la lance une fois (sous Wine sur Linux), la version Linux relit ensuite son résultat.</p>
+        <p>Un article a parfois plusieurs états, chacun son maillage : chemise fermée ou ouverte, rentrée ou sortie, capuche relevée. Le magasin le vend une fois ; les noms des maillages ne diffèrent que par quelques mots (<code><i>c</i>_oc_<i>tu</i></code>, <code><i>o</i>_oc_<i>un</i></code>). catalog.py les met sur une seule carte et nomme chaque façon de porter d'après ces mots.</p>
+        <p>Les tables donnent le stock de chaque magasin (dans une boutique de vêtements, un pour Lucia et un pour Jason ; deux par salon de barbier ou de tatouage) mais pas la boutique qui l'ouvre : ce lien se fait au chargement de la carte, où chaque boutique reçoit un petit bloc de données avec ses stocks et le libellé de son nom (champs <code>clothingShopName</code>, <code>barberShopName</code>, <code>tattooShopName</code>, <code>weaponStoreName</code>). stores.py lit ces blocs dans la mémoire du jeu lancé, sans y toucher. La plupart des chaînes partagent un seul stock entre leurs boutiques : tous les This / That vendent la même chose, et l'appli dit « dans tous les This / That ». Les 247 et les stations-service ont chacun le leur ; la succursale se retrouve par la table des lieux du jeu (nom comme « 247 - Bayside » et position), que stores.py rapproche des positions enregistrées dans chaque boutique.</p>
+      </div>
+      <div>
+        <h3>Ce que le vêtement cache</h3>
+        <p>Chaque article porte une liste de masques : pour une couche (peau, mains, pieds…), 64 bits, un par zone du corps. La zone n correspond au bit n − 1. Les sommets de la peau portent leur numéro de zone dans un attribut <code>_REGION</code>.</p>
+        <p class="mask">…0000<i>8000f8aafc</i> → zones 3 à 8, 10, 12, 14, 16, 20 à 24, 40</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="couleurs">
+  <div>
+    <h2>Toutes les couleurs : tout exporter, puis fusionner ce qui est identique</h2>
+    <ol class="steps">
+      <li><b>Exporter chaque variante</b><p>SixNG a reçu un ajout local, <code>extract --all-variants</code>, qui écrit le vêtement dans chacune de ses variantes (GLB + PNG). export.py lance des lots de 6 pièces, 3 lots à la fois, et reprend où il s'est arrêté.</p></li>
+      <li><b>Dédoublonner les textures</b><p>Chaque PNG est converti en WebP et nommé d'après l'empreinte SHA-1 de son contenu. Une texture partagée par trente variantes n'est stockée qu'une fois.</p></li>
+      <li><b>Fusionner les variantes identiques</b><p>Deux variantes qui donnent exactement les mêmes textures sont la même couleur à l'écran : une seule est gardée, avec les articles des autres, leur statut « vendu » et le prix le plus bas. Les données faites avant cette règle ne gardaient que le premier article : aliases.py relit la liste des variantes (sans rien exporter, <code>SIXNG_VARIANTS_ONLY=1</code>) et rattache les autres.</p></li>
+      <li><b>Un modèle par façon de poser la couleur</b><p>Le plus souvent, SixNG cuit la couleur dans la texture, sur le premier jeu d'UV, déplié sur un canevas deux fois plus large quand les UV du vêtement couvrent deux tuiles côte à côte (une texture simple garde les UV d'origine). Pour une matière découpée dont les cartes se superposent (franges, voilage noué), il garde le motif du tissu en tuile répétée sur un second jeu d'UV mis à l'échelle. Les variantes d'un même vêtement peuvent donc différer par le maillage et par le jeu d'UV que lit la matière : export.py écrit un GLB par différence (<code>nom.1.glb</code>…) et la variante dit lequel charger. Avant, toutes partageaient le premier, et le léopard de la jupe tube n° 3 était lu sur les UV de la tuile.</p></li>
+      <li><b>Nommer et classer</b><p>Les noms français viennent des noms internes : préfixe du type (chemise, sweat, casquette…), qualificatifs, accord en genre et en nombre, numéro de modèle. catalog.py range tout en 14 catégories et donne à chaque pièce un emplacement. Le torse suit les couches du jeu, de l'intérieur vers l'extérieur : haut de base, t-shirt ou débardeur, chemise, sweat, veste ; une pièce par couche, donc un t-shirt sous une chemise ouverte et une veste par-dessus. Ailleurs : un bas, une paire de chaussures et une de chaussettes, un piercing par endroit et par côté… Une combinaison exclut le bas et le sweat ; une robe aussi le t-shirt et la chemise.</p></li>
+      <li><b>Photographier chaque couleur</b><p>thumbs.py ouvre la vraie visionneuse dans un Chromium sans fenêtre, sur la carte graphique, corps masqué et fond transparent. Le cadrage suit la boîte du vêtement tel qu'il est porté, vu 22° de côté et 9° au-dessus ; rendu en 512 px réduit à 256 px pour lisser les bords. Quatre pages travaillent en parallèle : les 4 861 aperçus de Jason ont pris 4 minutes. Si un aperçu manque, la liste affiche la pastille de couleur à sa place.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="band b2" id="navigateur">
+  <div>
+    <h2>Dans le navigateur, chaque vêtement est rebranché sur un seul squelette</h2>
+    <div class="grid">
+      <div>
+        <h3>Le personnage de base</h3>
+        <p>base.glb contient le squelette, le corps, la tête, les yeux et les dents. Chaque vêtement arrive avec sa propre copie du squelette : la visionneuse rattache ses os à ceux du personnage par leur nom, pour qu'il suive la pose et les animations.</p>
+        <p>Un os d'appoint que le personnage n'a pas (une sangle, un pan de veste) est copié sous l'os dont son parent porte le nom. Les objets sans peau, comme un bracelet rigide, sont accrochés à l'os du corps le plus proche.</p>
+      </div>
+      <div>
+        <h3>Quatre os par sommet au lieu de huit</h3>
+        <p>three.js ne mélange que 4 influences par sommet. Les 4 plus fortes sont gardées et leurs poids remis à un total de 1 ; la différence ne se voit qu'aux plis extrêmes.</p>
+        <h3 style="margin-top:22px">Changer de couleur ne recharge que des images</h3>
+        <p>Le GLB d'un vêtement est chargé avec des images 1 × 1 à la place de ses textures, puis la variante choisie pose les siennes matière par matière. Les textures remplacées sont libérées ; les 24 derniers vêtements restent en mémoire.</p>
+        <p>Deux choses ne sont pas dans les images. Un voilage : le jeu tient une matière découpée pour une couverture et la trame, un tissu à moitié couvrant laisse voir la peau ; catalog.py repère ces textures (alpha surtout entre 15 et 85 %) et la visionneuse les dessine en transparence. Le tramage du jeu suit un motif fixe à l'écran : des couches superposées couvrent les mêmes pixels et ne cachent pas plus qu'une seule. Une copie du voile qui n'écrit que la profondeur, dessinée après les objets opaques, ne laisse donc passer que la couche la plus proche. Une couleur d'article : quand le préréglage du vêtement est le gris neutre, le jeu montre la couleur propre de l'article (unie ou ligne de palette de teinte), que la visionneuse multiplie à la texture.</p>
+      </div>
+      <div>
+        <h3>Cheveux et pilosité</h3>
+        <p>Les cheveux sont des rubans dont la couleur est stockée par sommet, en sRGB : ils sont convertis une fois, sinon ils sortent gris. Sourcils, cils et barbe qui arrivent blancs prennent la couleur moyenne des cheveux, × 0,9 pour les sourcils, × 0,45 pour les cils, × 1,1 pour la barbe. Le détail est dans <a href="#barbier">Le barbier</a>.</p>
+      </div>
+      <div>
+        <h3>Animations et orientation</h3>
+        <p>Trois attentes et une marche par personnage, tirées du jeu. Les clips sont tournés d'un demi-tour par rapport à la pose de repos : après chaque changement, la visionneuse mesure la direction des deux pieds (orteil moins cheville) et tourne le personnage pour qu'ils pointent vers la caméra.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="barbier">
+  <div>
+    <h2>Le barbier : des mèches, un crâne peint, des teintures</h2>
+    <div class="grid">
+      <div>
+        <h3>Une coupe, c'est deux choses</h3>
+        <p>Des mèches : le jeu ne stocke que des mèches guides et fait pousser les autres autour. SixNG refait cette pousse et l'exporte en rubans liés au squelette de la tête.</p>
+        <p>Un dessous peint sur la peau de la tête : racines, implantation, crâne rasé d'un dégradé. La visionneuse le compose sur la texture nue de la tête, avec ceux de la barbe et des sourcils portés, dans un canvas qui devient la texture du visage.</p>
+      </div>
+      <div>
+        <h3>Retrouver les bonnes mèches</h3>
+        <p>Les fichiers de mèches n'ont pas de nom. La table qui relie une coupe à ses fichiers est dans la table des matières de l'archive, que seule la version Windows de SixNG lit. Sans elle, SixNG devine d'après les mots du nom, l'ordre dans l'archive et la forme des mèches : près de la moitié des coupes prenaient les mèches d'une autre.</p>
+      </div>
+      <div>
+        <h3>Retrouver le bon dessous</h3>
+        <p>Le jeu range chaque dessous sous le « jeu de couches » de l'article de garde-robe (étiquette <code>023e5a2f</code>), pas sous le nom de la coupe : toutes les queues de cheval de Lucia partagent le même. Le patch de SixNG lit ce jeu dans le catalogue du barbier et le passe à l'export. Avant, près de deux coupes sur trois sortaient sans dessous ; il en manque maintenant 6 sur 149.</p>
+      </div>
+      <div>
+        <h3>Les teintures</h3>
+        <p>Le barbier ne vend pas de teinture à part : chaque article est une coupe dans un jeu de couleurs, quatre dégradés de la racine à la pointe, un par famille de mèches. D'une teinture à l'autre, seules les couleurs changent : grooms.py exporte la coupe une fois, puis pour chaque teinture les couleurs des sommets seules (≈ 2,7 Mo au lieu de 14) et le dessous dans cette couleur. La visionneuse remplace l'attribut couleur sans toucher au modèle en cache.</p>
+      </div>
+      <div>
+        <h3>Ce qui est obtenable</h3>
+        <p>Une coupe, dans une couleur, est obtenable si un barbier la vend (204 articles du barbier sur 876 sont en stock quelque part) ou si le personnage la porte dans ses tenues. Barbes, sourcils et cils sont proposés au barbier pour le corps du personnage, mais les données ne leur donnent ni stock ni prix.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band b2" id="tatouages">
+  <div>
+    <h2>Les tatouages : une image par tatouage, posée sur la peau à l'affichage</h2>
+    <div class="grid">
+      <div>
+        <h3>Ce que le jeu stocke</h3>
+        <p>Un tatouage est une « décoration » : une ou plusieurs couches d'image avec leur placement sur la peau, les encres et un mode de mélange. Le jeu ne les garde pas à part : il les cuit dans la texture de peau de la pièce du corps, la tête dans ses UV, le haut du corps et les jambes dans un second jeu d'UV, une disposition faite pour ça.</p>
+      </div>
+      <div>
+        <h3>Les sortir une à une</h3>
+        <p>Cuire les 803 tatouages vendus dans la peau donnerait une seule texture, tout ou rien. Le patch de SixNG dessine chaque décoration seule, la découpe à ce qu'elle couvre et en choisit la couleur pour que la poser par-dessus la peau nue redonne exactement la cuisson du jeu : <code>couleur = (cuisson − peau × (1 − α)) / α</code>. Environ 70 Mo de WebP par personnage.</p>
+      </div>
+      <div>
+        <h3>Dans la visionneuse</h3>
+        <p>Tête : les tatouages vont dans le canvas du visage, sous la peinture des cheveux, de la barbe et des sourcils. Corps : ils sont dessinés dans un canvas transparent à la disposition du second jeu d'UV, que le shader de la peau lit et pose sur sa couleur, en sRGB comme le jeu. La peau garde sa propre texture. Sous un vêtement, la peau est masquée comme d'habitude, tatouage compris.</p>
+      </div>
+      <div>
+        <h3>Les nommer</h3>
+        <p>Les tables n'ont pas de nom de tatouage. tattoos.py regarde quels triangles du corps l'image recouvre et sur quel os ils reposent : « Avant-bras gauche », « Haut du dos et bas du dos ». Quelques zones (bande de la taille, poignets) partagent leur place dans la disposition avec une autre ; elles ne comptent que si rien d'autre n'est recouvert.</p>
+      </div>
+      <div>
+        <h3>Obtenables</h3>
+        <p>Vendus par l'un des deux types de salon de tatouage, ou portés par le personnage (Jason en a deux, Lucia aucun). Six décorations ont un prix mais aucun salon : quatre maquillages et deux marques de peau, écartés. Les aperçus sont rendus sur le corps en sous-vêtements, cadrés sur le plus gros morceau du tatouage ; l'appli place la caméra devant celui qu'on met.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band b3" id="dessous">
+  <div>
+    <h2>Ce qui est dessous disparaît, de deux façons</h2>
+    <p class="lead">Pour la peau, la visionneuse applique d'abord les masques du jeu : un triangle dont les trois sommets sont dans des zones cachées n'est pas dessiné. Mais une chemise ouverte laisse les zones du torse visibles, et les pectoraux traversaient le tissu ; les vêtements, eux, n'ont pas de zones (leur <code>_REGION</code> vaut 0 partout), et le jeu remplace le vêtement du dessous par une version amincie. Dans les deux cas, c'est donc un test géométrique qui décide.</p>
+    <div class="demo">
+      <figure>
+        <svg id="cut" viewBox="0 0 600 440" role="img" aria-label="Coupe horizontale d'un torse : peau, sweat porté dessous, gilet ouvert devant porté dessus. Chaque sommet du sweat lance un rayon le long de sa normale ; s'il touche le gilet, il est caché."></svg>
+        <figcaption>Coupe horizontale d'un torse, vue de dessus, à l'échelle (1 carreau = 4 cm, la taille des cases de la grille qui accélère la recherche). Les points sont des sommets du sweat.</figcaption>
+      </figure>
+      <div class="ctl">
+        <div id="count" aria-live="polite"></div>
+        <label class="check"><input type="checkbox" id="vest" checked> Porter le gilet par-dessus</label>
+        <label>Ouverture du gilet devant <output id="o-open"></output><input type="range" id="open" min="0" max="70" value="24"></label>
+        <label>Portée du rayon vers l'extérieur <output id="o-reach"></output><input type="range" id="reach" min="2" max="14" value="8"></label>
+        <p class="note">Chaque sommet du vêtement du dessous lance un segment le long de sa normale, de 4 cm vers l'intérieur à 8 cm vers l'extérieur. S'il traverse un triangle du vêtement du dessus, le sommet est caché ; un triangle disparaît quand ses trois sommets le sont. Le bord du sweat qui dépasse à l'ouverture reste visible, comme dans l'appli.</p>
+      </div>
+    </div>
+    <div class="grid">
+      <div><h3>Qui cache qui</h3><p>Chaque emplacement a un rang : sous-vêtements, couche de base, t-shirt et bas, chemise, sweat et combinaison, veste. Une pièce cache, là où elle la recouvre, toute pièce portée de rang inférieur, et la peau (rayon de 3 cm vers l'intérieur à 6 cm vers l'extérieur). Seul le tissu opaque compte : dentelle et résille laissent voir dessous. Le résultat est gardé en cache pour chaque paire.</p></div>
+      <div><h3>Cheveux sous un chapeau</h3><p>Même test, mais le rayon part du centre de la tête vers l'extérieur, 2 cm en arrière et 12 cm en avant. Casques, masques de plongée et cagoules cachent toute la chevelure.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band b2" id="limites">
+  <div>
+    <h2>Ce qui reste approximatif</h2>
+    <div class="limits">
+      <div><b>Les noms</b>Générés depuis les noms internes. Les noms affichés en magasin dans le jeu ne sont reliés à aucun article.</div>
+      <div><b>Les superpositions</b>Un bord fin peut dépasser à l'ouverture d'une veste, là où le jeu utiliserait la version amincie.</div>
+      <div><b>Teintures, maquillage</b>Les teintures dont la couleur vient d'une texture sur les mèches ne sont pas proposées (trois articles vendus). Le maquillage n'est vendu dans aucune table de magasin.</div>
+      <div><b>Les façons de porter</b>Dans le jeu, chaque couleur achetée se porte de toutes les façons de l'article ; l'export n'a que les couleurs vues dans chaque façon (une chemise vendue en 54 couleurs n'en a que 5 ouverte).</div>
+      <div><b>Limites de tatouages</b>Les données des salons et des décorations n'en donnent aucune (nombre par zone, superpositions) ; l'appli laisse tout porter. Les scripts du jeu n'ont pas été lus.</div>
+      <div><b>Noms des tatouages</b>Déduits des os sous l'image : une pièce à cheval sur deux zones prend les deux noms, et la limite entre bras et épaule ou dos et fesses est celle des os.</div>
+      <div><b>Le rendu</b>Matières standard de three.js : ni les shaders du jeu, ni le tissu ou la peau translucide. Les couleurs sont justes, la lumière est différente.</div>
+      <div><b>Les aperçus</b>Le vêtement seul, en pose de repos, sans le corps : un col ou une manche peut laisser voir l'intérieur.</div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="reconstruire">
+  <div>
+    <h2>Lancer ou tout reconstruire</h2>
+    <p>Lancer : <code>app/serve.sh</code>, puis <code>http://127.0.0.1:8766</code>. La tenue portée est dans l'adresse de la page ; les tenues enregistrées restent dans ce navigateur.</p>
+    <p>« Obtenables en jeu seulement », coché par défaut, ne montre que les couleurs vendues en magasin ou portées par le personnage dans les tenues du jeu : tout ce que seuls des PNJ portent disparaît, et le compte de chaque catégorie suit.</p>
+    <p>Reconstruire, dans l'ordre (l'export prend plusieurs heures, chaque étape reprend où elle s'est arrêtée) :</p>
+    <div class="cmd">
+      <button type="button" id="copy">Copier</button>
+<pre id="cmds">cd pipeline
+python3 -I prepare.py    <span class="c"># index SixNG, mèches, couleurs, magasins</span>
+python3 -I base.py       <span class="c"># corps, morphologie, animations, tatouages à part</span>
+python3 -I plan.py       <span class="c"># liste des pièces par personnage</span>
+python3 -I export.py     <span class="c"># toutes les pièces, toutes les couleurs</span>
+python3 -I aliases.py    <span class="c"># rattache les articles fusionnés (prix, magasins)</span>
+python3 -I grooms.py     <span class="c"># coupes, teintures, barbes, sourcils, cils</span>
+python3 -I tattoos.py    <span class="c"># tatouages : images, emplacements, noms</span>
+python3 -I stores.py     <span class="c"># noms des boutiques (jeu lancé, partie chargée)</span>
+python3 -I catalog.py    <span class="c"># catalogue lu par l'appli</span>
+python3 -I thumbs.py     <span class="c"># aperçu de chaque couleur (--cpu si la carte est prise)</span></pre>
+    </div>
+    <p class="note" style="margin-top:14px">Les ajouts à SixNG sont décrits dans extractor/README.md, le reste dans le README.md du dépôt.</p>
+  </div>
+</section>
+
+<script>
+{
+const NS = 'http://www.w3.org/2000/svg';
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const steps = [
+  ['Fichiers du jeu', 'ta copie, lue sur place'],
+  ['SixNG', 'extracteur Rust + ajouts'],
+  ['export.py', 'WebP, fusion des doublons'],
+  ['aliases.py', 'articles du magasin'],
+  ['catalog.py', 'noms, catégories, tenues'],
+  ['thumbs.py', 'un aperçu par couleur'],
+  ['Appli three.js', '127.0.0.1:8766'],
+];
+const edges = ['paquets', 'GLB + PNG', 'parts/*.json', 'prix, vendu', 'catalog.json', 'thumbs/*.webp'];
+const flow = document.getElementById('flow');
+function drawFlow() {
+  const W = flow.clientWidth || 800;
+  const wide = W >= 980;
+  let out = '<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8fd3ff"/></marker></defs>';
+  if (wide) {
+    const n = steps.length, gap = 34, bw = (W - gap * (n - 1)) / n, bh = 120, H = 170, y = 18;
+    steps.forEach(([t, s], i) => {
+      const x = i * (bw + gap);
+      const last = i === n - 1, first = i === 0;
+      out += `<rect x="${x + 1}" y="${y}" width="${bw - 2}" height="${bh}" rx="12" fill="${last ? '#ff5c8a' : first ? '#0d2e4f' : '#103659'}" stroke="${first ? '#8fd3ff' : 'none'}" stroke-dasharray="${first ? '5 5' : ''}"/>`;
+      out += `<text x="${x + 14}" y="${y + 36}" fill="${last ? '#0a2540' : '#fff'}" font-size="${bw < 130 ? 15 : 17}" font-weight="600">${esc(t)}</text>`;
+      wrap(s, bw - 28, 13.5).forEach((l, j) => { out += `<text x="${x + 14}" y="${y + 62 + j * 18}" fill="${last ? '#0a2540' : '#b9cbe0'}" font-size="13.5">${esc(l)}</text>`; });
+      if (i < n - 1) {
+        out += `<line x1="${x + bw + 3}" y1="${y + bh / 2}" x2="${x + bw + gap - 4}" y2="${y + bh / 2}" stroke="#8fd3ff" stroke-width="2" marker-end="url(#ah)"/>`;
+        out += `<text x="${x + bw + gap / 2}" y="${y + bh + 26}" fill="#8fd3ff" font-size="13" text-anchor="middle">${esc(edges[i])}</text>`;
+        out += `<line x1="${x + bw + gap / 2}" y1="${y + bh / 2 + 6}" x2="${x + bw + gap / 2}" y2="${y + bh + 12}" stroke="rgba(143,211,255,.35)"/>`;
+      }
+    });
+    flow.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  } else {
+    const bw = Math.min(W, 420), bh = 58, gap = 34, x = 0;
+    steps.forEach(([t, s], i) => {
+      const y = i * (bh + gap);
+      const last = i === steps.length - 1, first = i === 0;
+      out += `<rect x="${x + 1}" y="${y + 1}" width="${bw - 2}" height="${bh}" rx="10" fill="${last ? '#ff5c8a' : first ? '#0d2e4f' : '#103659'}" stroke="${first ? '#8fd3ff' : 'none'}" stroke-dasharray="${first ? '5 5' : ''}"/>`;
+      out += `<text x="${x + 14}" y="${y + 25}" fill="${last ? '#0a2540' : '#fff'}" font-size="16" font-weight="600">${esc(t)}</text>`;
+      out += `<text x="${x + 14}" y="${y + 46}" fill="${last ? '#0a2540' : '#b9cbe0'}" font-size="13.5">${esc(s)}</text>`;
+      if (i < steps.length - 1) {
+        out += `<line x1="${x + 30}" y1="${y + bh + 3}" x2="${x + 30}" y2="${y + bh + gap - 2}" stroke="#8fd3ff" stroke-width="2" marker-end="url(#ah)"/>`;
+        out += `<text x="${x + 44}" y="${y + bh + gap / 2 + 6}" fill="#8fd3ff" font-size="13">${esc(edges[i])}</text>`;
+      }
+    });
+    flow.setAttribute('viewBox', `0 0 ${W} ${steps.length * (bh + gap) - gap + 4}`);
+  }
+  flow.innerHTML = out;
+}
+function wrap(s, w, fs) {
+  const max = Math.max(8, Math.floor(w / (fs * 0.52)));
+  const words = s.split(' '), lines = [''];
+  for (const wd of words) {
+    const cur = lines[lines.length - 1];
+    if ((cur + ' ' + wd).trim().length > max && cur) lines.push(wd); else lines[lines.length - 1] = (cur + ' ' + wd).trim();
+  }
+  return lines.slice(0, 3);
+}
+const flowObs = new ResizeObserver(drawFlow);
+flowObs.observe(flow);
+
+const cut = document.getElementById('cut');
+const S = 9, CX = 300, CY = 210;
+const px = (x) => CX + x * S, py = (y) => CY + y * S;
+const SKIN = [16, 10.5], HOOD = [17.6, 12.2], VEST = [19.6, 14.2];
+const N = 56;
+const ctl = { vest: document.getElementById('vest'), open: document.getElementById('open'), reach: document.getElementById('reach') };
+
+function ellipsePath([rx, ry]) { return `M${px(-rx)} ${py(0)}A${rx * S} ${ry * S} 0 1 0 ${px(rx)} ${py(0)}A${rx * S} ${ry * S} 0 1 0 ${px(-rx)} ${py(0)}`; }
+function segHit(p, q, a, b) {
+  const d = (q[0] - p[0]) * (b[1] - a[1]) - (q[1] - p[1]) * (b[0] - a[0]);
+  if (Math.abs(d) < 1e-9) return false;
+  const t = ((a[0] - p[0]) * (b[1] - a[1]) - (a[1] - p[1]) * (b[0] - a[0])) / d;
+  const u = ((a[0] - p[0]) * (q[1] - p[1]) - (a[1] - p[1]) * (q[0] - p[0])) / d;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1;
+}
+function drawCut() {
+  const open = +ctl.open.value * Math.PI / 180, reach = +ctl.reach.value, worn = ctl.vest.checked;
+  document.getElementById('o-open').textContent = `${ctl.open.value}°`;
+  document.getElementById('o-reach').textContent = `${reach} cm`;
+  ctl.open.disabled = ctl.reach.disabled = !worn;
+  const vest = [];
+  for (let i = 0; i <= 180; i++) {
+    const a = (i / 180) * Math.PI * 2;
+    let da = Math.abs(((a - Math.PI / 2 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+    vest.push(da < open ? null : [VEST[0] * Math.cos(a), VEST[1] * Math.sin(a)]);
+  }
+  let out = '';
+  for (let x = -32; x <= 32; x += 4) out += `<line x1="${px(x)}" y1="0" x2="${px(x)}" y2="440" stroke="rgba(143,211,255,.07)"/>`;
+  for (let y = -24; y <= 24; y += 4) out += `<line x1="0" y1="${py(y)}" x2="600" y2="${py(y)}" stroke="rgba(143,211,255,.07)"/>`;
+  out += `<path d="${ellipsePath(SKIN)}" fill="#c9a189" opacity=".85"/>`;
+  out += `<path d="${ellipsePath(HOOD)}" fill="none" stroke="#8fd3ff" stroke-width="1.5" opacity=".5"/>`;
+  let hidden = 0, rays = '', dots = '';
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const p = [HOOD[0] * Math.cos(a), HOOD[1] * Math.sin(a)];
+    let n = [Math.cos(a) / HOOD[0], Math.sin(a) / HOOD[1]];
+    const l = Math.hypot(n[0], n[1]); n = [n[0] / l, n[1] / l];
+    const s0 = [p[0] - n[0] * 4, p[1] - n[1] * 4], s1 = [p[0] + n[0] * reach, p[1] + n[1] * reach];
+    let hit = false;
+    if (worn) for (let j = 0; j < vest.length - 1 && !hit; j++) if (vest[j] && vest[j + 1] && segHit(s0, s1, vest[j], vest[j + 1])) hit = true;
+    if (hit) hidden++;
+    rays += `<line x1="${px(s0[0])}" y1="${py(s0[1])}" x2="${px(s1[0])}" y2="${py(s1[1])}" stroke="${hit ? 'rgba(255,92,138,.45)' : 'rgba(255,255,255,.22)'}" stroke-width="1.2"/>`;
+    dots += hit ? `<circle cx="${px(p[0])}" cy="${py(p[1])}" r="4" fill="#08203a" stroke="#ff5c8a" stroke-width="1.6"/>`
+      : `<circle cx="${px(p[0])}" cy="${py(p[1])}" r="4.5" fill="#8fd3ff"/>`;
+  }
+  out += rays;
+  if (worn) {
+    let d = '', pen = false;
+    for (const v of vest) { if (!v) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${px(v[0]).toFixed(1)} ${py(v[1]).toFixed(1)}`; pen = true; }
+    out += `<path d="${d}" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  }
+  out += dots;
+  out += `<text x="${px(0)}" y="${py(2)}" fill="#3a2418" font-size="14" text-anchor="middle" font-family="Hanken Grotesk,sans-serif">peau</text>`;
+  out += `<text x="${px(0)}" y="428" fill="#b9cbe0" font-size="13" text-anchor="middle" font-family="Hanken Grotesk,sans-serif">devant ↓</text>`;
+  out += `<text x="${px(-VEST[0] - 1)}" y="${py(-VEST[1] - 2.2)}" fill="#fff" font-size="13" font-family="Hanken Grotesk,sans-serif">${worn ? 'gilet (dessus)' : ''}</text>`;
+  out += `<text x="${px(HOOD[0] + 4.5)}" y="${py(-6)}" fill="#8fd3ff" font-size="13" font-family="Hanken Grotesk,sans-serif">sweat</text>`;
+  out += `<text x="${px(HOOD[0] + 4.5)}" y="${py(-4.3)}" fill="#8fd3ff" font-size="13" font-family="Hanken Grotesk,sans-serif">(dessous)</text>`;
+  cut.innerHTML = out;
+  document.getElementById('count').innerHTML = worn
+    ? `<b>${hidden}</b> sommets du sweat cachés sur ${N}, ${N - hidden} restent dessinés`
+    : `Sans gilet, les ${N} sommets du sweat sont dessinés`;
+}
+for (const k of ['vest', 'open', 'reach']) ctl[k].addEventListener('input', drawCut);
+drawCut();
+
+document.getElementById('copy').addEventListener('click', async (e) => {
+  const b = e.currentTarget;
+  try { await navigator.clipboard.writeText(document.getElementById('cmds').textContent.replace(/ +#.*$/gm, '')); b.textContent = 'Copié'; }
+  catch { b.textContent = 'Sélectionne le texte'; }
+  setTimeout(() => { b.textContent = 'Copier'; }, 1800);
+});
+}
+</script>
+</body>
+</html>

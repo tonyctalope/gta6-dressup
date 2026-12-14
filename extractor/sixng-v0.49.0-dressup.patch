@@ -1,0 +1,431 @@
+diff --git i/crates/sixng-cli/src/main.rs w/crates/sixng-cli/src/main.rs
+index 216c7fe..e4f905a 100644
+--- i/crates/sixng-cli/src/main.rs
++++ w/crates/sixng-cli/src/main.rs
+@@ -178,6 +178,11 @@ struct OutArgs {
+     /// decals, and texture remaps; `0` or omitted = default unstyled drawable).
+     #[arg(long)]
+     variant: Option<usize>,
++    /// (gta6-dressup) Export the default look and EVERY colour variant of each
++    /// selected drawable (LOD0 copy only), each into <out>/<drawable>/vNNN/,
++    /// plus <out>/<drawable>/variants.json describing them.
++    #[arg(long)]
++    all_variants: bool,
+     /// Also write companion colored strand fur (`<model>.hair.glb`) for
+     /// standalone clothing-with-fur drawables (animal costumes, novelty
+     /// masks/gloves/shoes/tails, fuzzy sliders), tinted from the exported
+@@ -2917,12 +2922,15 @@ fn run(cli: &Cli, out: &Out) -> Result<()> {
+                 },
+                 (None, None, None) => None,
+             };
++            if std::env::var_os("SIXNG_PRINT_BODY_SHAPE").is_some() {
++                eprintln!("BODY_SHAPE={}", body_shape.as_deref().unwrap_or(""));
++            }
+             let out_dir = glb
+                 .parent()
+                 .filter(|p| !p.as_os_str().is_empty())
+                 .map(|p| p.to_path_buf())
+                 .unwrap_or_else(|| PathBuf::from("."));
+-            let oa = OutArgs { out: out_dir.clone(), tex: tex.clone(), raw: false, force: true, no_embedded_textures: false, dry_run: false, body_shape, head_skin: *head_skin, animal_coat: *coat, paint: None, lod: lod.clone(), obj: *obj, raw_textures: *raw_textures, bake_res: *bake_res, rig: sixng_core::outfit::RigMode::Native, variant: None, hair: false, hair_abc: false, abc_space: "ue".into(), abc_origin: "none".into(), abc_offset: None, hair_ribbons: None, hair_mesh: None, hair_density: 1.0, hair_max: 0, hair_points: 0, hair_no_guides: false, hair_no_settle: false };
++            let oa = OutArgs { out: out_dir.clone(), tex: tex.clone(), raw: false, force: true, no_embedded_textures: false, dry_run: false, body_shape, head_skin: *head_skin, animal_coat: *coat, paint: None, lod: lod.clone(), obj: *obj, raw_textures: *raw_textures, bake_res: *bake_res, rig: sixng_core::outfit::RigMode::Native, variant: None, all_variants: false, hair: false, hair_abc: false, abc_space: "ue".into(), abc_origin: "none".into(), abc_offset: None, hair_ribbons: None, hair_mesh: None, hair_density: 1.0, hair_max: 0, hair_points: 0, hair_no_guides: false, hair_no_settle: false };
+             let raw_guard = raw_textures.then(|| sixng_core::rawtex::enter(out_dir.join("raw_textures")));
+             if *anim_only && clip.is_empty() {
+                 bail!("--anim-only needs at least one --clip");
+@@ -3126,11 +3134,64 @@ fn run(cli: &Cli, out: &Out) -> Result<()> {
+                     eo.skin_tone = t;
+                 }
+             }
+-            let under_paints: Vec<sixng_core::hairtone::UnderPaint> = if !animal && !*anim_only && !*no_hair_under && std::env::var("SIXNG_NO_UNDER").is_err() && src_parts.iter().any(|p| p.strands) {
++            // (gta6-dressup) SIXNG_DECORATIONS="<part>=<name>+<name>,<part>=…": decorations
++            // (tattoos) on top of the look's, by part drawable and record name (hex)
++            if let Ok(spec) = std::env::var("SIXNG_DECORATIONS") {
++                for (part, list) in spec.split(',').filter_map(|kv| kv.split_once('=')) {
++                    let names = list.split('+').filter_map(|h| u32::from_str_radix(h, 16).ok());
++                    eo.part_decorations.entry(part.to_ascii_lowercase()).or_default().extend(names);
++                }
++            }
++            // (gta6-dressup) SIXNG_UNDER_SWAP="hair=<drawable>[:<layer set>[:<hair preset>]],beard=none,…":
++            // paint the under-layers of these strand drawables in place of the look's
++            // own (same slot, same hair colour); `none` drops that slot's under-layer.
++            // The layer set is the wardrobe item's (tag 023e5a2f): without it the
++            // drawable's own name is the key, which most items do not use.
++            let mut under_src: Vec<sixng_core::pedlook::LookPart> = src_parts.clone();
++            if let Ok(spec) = std::env::var("SIXNG_UNDER_SWAP") {
++                for (slot, v) in spec.split(',').filter_map(|kv| kv.split_once('=')) {
++                    let mut f = v.split(':');
++                    let d = f.next().unwrap_or_default();
++                    let ls = f.next().filter(|x| !x.is_empty()).map(str::to_string);
++                    let hp = f.next().filter(|x| !x.is_empty()).map(str::to_string);
++                    let set = |p: &mut sixng_core::pedlook::LookPart| {
++                        if p.drawable != d || ls.is_some() {
++                            p.layer_set = ls.clone();
++                        }
++                        p.drawable = d.to_string();
++                        if hp.is_some() {
++                            p.hair_preset = hp.clone();
++                        }
++                    };
++                    if d == "none" {
++                        under_src.retain(|p| !(p.strands && p.slot == slot));
++                    } else if let Some(p) = under_src.iter_mut().find(|p| p.strands && p.slot == slot) {
++                        set(p);
++                    } else if let Some(mut p) = under_src.iter().find(|p| p.strands && p.slot == "hair").cloned() {
++                        p.slot = slot.to_string();
++                        p.layer_set = None;
++                        set(&mut p);
++                        under_src.push(p);
++                    }
++                }
++            }
++            let under_paints: Vec<sixng_core::hairtone::UnderPaint> = if !animal && !*anim_only && !*no_hair_under && std::env::var("SIXNG_NO_UNDER").is_err() && under_src.iter().any(|p| p.strands) {
+                 let strand_data = sixng_core::hairtables::load_or_build(&ws, &a).ok().map(|v| sixng_core::hairtone::StrandData::from_json(&v));
+                 sixng_core::hairtone::Table::load_or_build(&ws)
+                     .ok()
+-                    .map(|t| sixng_core::hairtone::under_paints_for_outfit(src_parts, src_strand_colours, src_strand_families, &t, strand_data.as_ref()))
++                    .map(|t| {
++                        // (gta6-dressup) dyed slots (SIXNG_HAIR_COLOUR): the dye, not the outfit's colour
++                        let mut parts = under_src.clone();
++                        let mut dyed: Vec<&str> = Vec::new();
++                        for p in parts.iter_mut().filter(|p| p.strands) {
++                            if let Some(set) = hair_dye(&p.slot) {
++                                p.hair_colour_set = Some(format!("{set:08x}"));
++                                dyed.extend(sixng_core::hairtone::slot_category_hex(&p.slot));
++                            }
++                        }
++                        let keep = |v: &Vec<(String, String)>| v.iter().filter(|x| !dyed.contains(&x.0.as_str())).cloned().collect::<Vec<_>>();
++                        sixng_core::hairtone::under_paints_for_outfit(&parts, &keep(src_strand_colours), &keep(src_strand_families), &t, strand_data.as_ref())
++                    })
+                     .unwrap_or_default()
+             } else {
+                 Vec::new()
+@@ -3365,8 +3426,11 @@ fn run(cli: &Cli, out: &Out) -> Result<()> {
+                                 let (c, ps, pr) = sixng_core::hairexport::animal_fur_sets(asset_sets, placeholder, tables.as_ref());
+                                 (c, ps, pr, false)
+                             } else if is_strand_part {
+-                                let colour = outfit_of.and_then(|of| {
+-                                    sixng_core::hairexport::slot_colour_with_assets(of, slot, asset_sets, tables.as_ref(), presets.as_ref())
++                                let dyed = hair_dye(slot).and_then(|set| {
++                                    tables.as_ref()?.colour_set(set).map(|cs| (sixng_core::hairexport::HairColour::Set(Box::new(cs.clone())), set))
++                                });
++                                let colour = dyed.or_else(|| {
++                                    outfit_of.and_then(|of| sixng_core::hairexport::slot_colour_with_assets(of, slot, asset_sets, tables.as_ref(), presets.as_ref()))
+                                 });
+                                 let guid = outfit_of.and_then(|of| of.parts.iter().find(|p| p.strands && p.slot == *slot)).and_then(|p| p.guid.as_deref());
+                                 let pset = sixng_core::hairexport::slot_param_set(asset_sets, guid, slot);
+@@ -5260,7 +5324,7 @@ fn run(cli: &Cli, out: &Out) -> Result<()> {
+             let Some(glb) = glb else { bail!("give the output file with -o <file.glb>") };
+             let parts = |l: &[String]| -> Result<Vec<u32>> { l.iter().map(|p| u32::from_str_radix(p.trim(), 16).map_err(|_| anyhow::anyhow!("{p} is not a part name (8 hex digits, see --list-parts)"))).collect() };
+             let (with, without) = (parts(with)?, parts(without)?);
+-            let oa = OutArgs { out: dir.clone(), tex: tex.clone(), raw: false, force: true, no_embedded_textures: false, dry_run: false, body_shape: None, head_skin: 0, animal_coat: 0, paint: paint.clone(), lod: lod.clone(), obj: *obj, raw_textures: *raw_textures, bake_res: *bake_res, rig: sixng_core::outfit::RigMode::Native, variant: None, hair: false, hair_abc: false, abc_space: "ue".into(), abc_origin: "none".into(), abc_offset: None, hair_ribbons: None, hair_mesh: None, hair_density: 1.0, hair_max: 0, hair_points: 0, hair_no_guides: false, hair_no_settle: false };
++            let oa = OutArgs { out: dir.clone(), tex: tex.clone(), raw: false, force: true, no_embedded_textures: false, dry_run: false, body_shape: None, head_skin: 0, animal_coat: 0, paint: paint.clone(), lod: lod.clone(), obj: *obj, raw_textures: *raw_textures, bake_res: *bake_res, rig: sixng_core::outfit::RigMode::Native, variant: None, all_variants: false, hair: false, hair_abc: false, abc_space: "ue".into(), abc_origin: "none".into(), abc_offset: None, hair_ribbons: None, hair_mesh: None, hair_density: 1.0, hair_max: 0, hair_points: 0, hair_no_guides: false, hair_no_settle: false };
+             let raw_guard = raw_textures.then(|| sixng_core::rawtex::enter(dir.join("raw_textures")));
+             let (decals, left, livery_active) = match livery {
+                 Some(f) if f.to_str().is_some_and(|s| s.eq_ignore_ascii_case("none") || s.eq_ignore_ascii_case("off")) => (Vec::new(), Vec::new(), false),
+@@ -5431,6 +5495,7 @@ fn run(cli: &Cli, out: &Out) -> Result<()> {
+                 bake_res: *bake_res,
+                 rig: sixng_core::outfit::RigMode::Native,
+                 variant: None,
++                all_variants: false,
+                 hair: false,
+                 hair_abc: false,
+                 abc_space: "ue".into(),
+@@ -7018,6 +7083,9 @@ fn do_export_collect(
+         return Ok(json!({"archive": a.id, "selected": sel.len(), "decompressed_bytes": dec, "estimated_output_bytes": est,
+             "ids": sel.iter().take(50).map(|e| &e.id).collect::<Vec<_>>()}));
+     }
++    if oa.all_variants {
++        return export_all_variants(ws, a, ix, sel, oa, pr);
++    }
+     let t = Instant::now();
+     export::set_rig_mode(oa.rig);
+     let mut eo = oa.opts();
+@@ -7094,6 +7162,71 @@ fn do_export_collect(
+     Ok(summary)
+ }
+ 
++/// (gta6-dressup) Every colour variant of each selected drawable.
++fn export_all_variants(
++    ws: &export::Workspace,
++    a: &sixng_core::game::ArchiveInfo,
++    ix: &sixng_core::scan::ArchiveIndex,
++    sel: &[&sixng_core::scan::Entry],
++    oa: &OutArgs,
++    pr: Progress,
++) -> Result<serde_json::Value> {
++    let game_root = &ws.game;
++    let t = Instant::now();
++    export::set_rig_mode(oa.rig);
++    let picked = sixng_core::outfit::dedupe_lod0(a, sel.iter().filter_map(|e| Some((e.name.as_ref()?.to_ascii_lowercase(), *e))));
++    let mut out = Vec::new();
++    for (dname, e) in picked {
++        let vset = match sixng_core::pedlook::drawable_variants(game_root, a, ix, &dname) {
++            Ok(v) => v,
++            Err(err) => {
++                out.push(json!({"drawable": dname, "error": err}));
++                continue;
++            }
++        };
++        let dir = oa.out.join(&dname);
++        let mut vs = Vec::new();
++        for k in 0..=vset.variants.len() {
++            let mut eo = oa.opts();
++            eo.force = true;
++            eo.out = dir.join(format!("v{k:03}"));
++            let v = (k > 0).then(|| &vset.variants[k - 1]);
++            if let Some(v) = v {
++                apply_look_part_to_export_opts(&mut eo, game_root, &dname, &v.part);
++            }
++            // (gta6-dressup) SIXNG_VARIANTS_ONLY: list the variants, export nothing
++            if std::env::var_os("SIXNG_VARIANTS_ONLY").is_some() {
++                vs.push(json!({
++                    "variant": k, "status": "listed",
++                    "label": v.map(|v| v.label.clone()),
++                    "users": v.map(|v| serde_json::to_value(&v.users).unwrap_or_default()),
++                    "part": v.map(|v| serde_json::to_value(&v.part).unwrap_or_default()),
++                }));
++                continue;
++            }
++            let res = export::export_many_in_index(a, ix, &[e], &eo, pr.clone());
++            let (status, error) = match &res {
++                Ok(items) => (items.first().map(|i| i.status.clone()).unwrap_or_default(), items.first().and_then(|i| i.error.clone())),
++                Err(err) => ("error".to_string(), Some(format!("{err:#}"))),
++            };
++            vs.push(json!({
++                "variant": k,
++                "status": status,
++                "error": error,
++                "label": v.map(|v| v.label.clone()),
++                "summary": v.map(|v| v.summary.clone()),
++                "users": v.map(|v| serde_json::to_value(&v.users).unwrap_or_default()),
++                "part": v.map(|v| serde_json::to_value(&v.part).unwrap_or_default()),
++            }));
++        }
++        let rec = json!({"drawable": dname, "id": e.id, "variants": vs});
++        std::fs::create_dir_all(&dir)?;
++        std::fs::write(dir.join("variants.json"), serde_json::to_vec_pretty(&rec)?)?;
++        out.push(json!({"drawable": rec["drawable"], "variants": vset.variants.len()}));
++    }
++    Ok(json!({"archive": a.id, "drawables": out, "seconds": t.elapsed().as_secs_f64()}))
++}
++
+ fn do_export(ws: &export::Workspace, a: &sixng_core::game::ArchiveInfo, ix: &sixng_core::scan::ArchiveIndex, sel: &[&sixng_core::scan::Entry], oa: &OutArgs, pr: Progress, out: &Out) -> Result<()> {
+     let v = do_export_collect(ws, a, ix, sel, oa, pr)?;
+     out.print(&json!({"ok": true, "result": v}));
+@@ -7324,3 +7457,12 @@ mod tests {
+         }
+     }
+ }
++
++/// (gta6-dressup) SIXNG_HAIR_COLOUR="hair=<colour set hex>,…": the colour set a
++/// strand slot is dyed with, in place of the outfit's (strands and painted
++/// under-layer alike).
++fn hair_dye(slot: &str) -> Option<u32> {
++    let spec = std::env::var("SIXNG_HAIR_COLOUR").ok()?;
++    let (_, h) = spec.split(',').filter_map(|kv| kv.split_once('=')).find(|(s, _)| *s == slot)?;
++    u32::from_str_radix(h, 16).ok()
++}
+diff --git i/crates/sixng-core/src/export.rs w/crates/sixng-core/src/export.rs
+index 9392075..b593ac6 100644
+--- i/crates/sixng-core/src/export.rs
++++ w/crates/sixng-core/src/export.rs
+@@ -4834,6 +4834,87 @@ fn export_decorations_raw_textures<F>(
+ }
+ 
+ #[allow(clippy::too_many_arguments)]
++/// (gta6-dressup) `SIXNG_DECO_OVERLAYS=<dir>`: a part's decorations are not
++/// baked into its texture, which the part keeps (with its own UV set). Each
++/// decoration goes to `<dir>/<name>.png` alone, in the decorations' layout (the
++/// upper body and legs in their second UV set): a straight-alpha picture
++/// cropped to what it covers, whose colour is chosen so that drawing it over
++/// the bare skin in that layout (plain sRGB "source over") gives back the
++/// game's bake of that decoration, whatever its blend.
++/// `<dir>/index.jsonl` gets one line per decoration: name, part, space,
++/// full size and the crop.
++pub fn deco_overlay_dir() -> Option<PathBuf> {
++    std::env::var_os("SIXNG_DECO_OVERLAYS").map(PathBuf::from)
++}
++
++#[allow(clippy::too_many_arguments)]
++fn write_deco_overlays(
++    dir: &Path,
++    part: &str,
++    plain: &crate::peddeco::Image,
++    found: &[&crate::peddeco::Decoration],
++    counts: &[usize],
++    layers: &[(&crate::peddeco::Layer, Option<&crate::peddeco::Layer>)],
++    caps: &[Option<&[u8]>],
++    uvs: &[crate::peddeco::LayerUv],
++    decal: &dyn Fn(u64) -> Option<std::sync::Arc<crate::peddeco::Image>>,
++    tone: Option<u32>,
++    space: crate::peddeco::Space,
++) -> anyhow::Result<()> {
++    use std::io::Write;
++    std::fs::create_dir_all(dir)?;
++    let (w, h) = (plain.w as usize, plain.h as usize);
++    let mut index = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("index.jsonl"))?;
++    let mut at = 0;
++    for (d, &n) in found.iter().zip(counts) {
++        let r = at..at + n;
++        at += n;
++        let mut sk = crate::peddeco::Image { w: plain.w, h: plain.h, rgba: plain.rgba.clone(), srgb: plain.srgb };
++        let mut ov = vec![0u8; w * h * 4];
++        crate::peddeco::bake_pbr_mapped(
++            &mut sk,
++            crate::peddeco::PbrTargets { overlay: Some(&mut ov), ..Default::default() },
++            &layers[r.clone()],
++            &caps[r.clone()],
++            &uvs[r],
++            decal,
++            tone,
++            space,
++        );
++        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
++        for y in 0..h {
++            for x in 0..w {
++                let i = 4 * (y * w + x);
++                let a = ov[i + 3] as f32 / 255.0;
++                if a <= 0.0 {
++                    continue;
++                }
++                for c in 0..3 {
++                    let v = (sk.rgba[i + c] as f32 - plain.rgba[i + c] as f32 * (1.0 - a)) / a;
++                    ov[i + c] = v.round().clamp(0.0, 255.0) as u8;
++                }
++                x0 = x0.min(x);
++                y0 = y0.min(y);
++                x1 = x1.max(x + 1);
++                y1 = y1.max(y + 1);
++            }
++        }
++        let name = format!("{:08x}", d.name);
++        let mut line = serde_json::json!({"name": name, "part": part, "space": format!("{space:?}"), "W": w, "H": h});
++        if x1 > x0 {
++            let (cw, ch) = (x1 - x0, y1 - y0);
++            let mut crop = Vec::with_capacity(cw * ch * 4);
++            for y in y0..y1 {
++                crop.extend_from_slice(&ov[4 * (y * w + x0)..4 * (y * w + x1)]);
++            }
++            texture::save_png(&dir.join(format!("{name}.png")), &crop, cw as u32, ch as u32)?;
++            line["crop"] = serde_json::json!([x0, y0, cw, ch]);
++        }
++        writeln!(index, "{line}")?;
++    }
++    Ok(())
++}
++
+ fn bake_decorations(a: &ArchiveInfo, shader_tex: &mut [ShaderTextures], shaders: &[crate::drawable::Shader], names: &[u32], part: Option<&str>, dir: &Path, o: &ExportOptions, fabric_udim2: &[usize], triangles: &dyn Fn(usize, usize) -> Vec<[([f32; 2], [f32; 2]); 3]>, region_corners: &dyn Fn(usize, usize) -> Vec<[crate::peddeco::Corner; 3]>) -> Vec<usize> {
+     use std::collections::HashMap;
+     use std::sync::{Arc, Mutex};
+@@ -4893,7 +4974,8 @@ fn bake_decorations(a: &ArchiveInfo, shader_tex: &mut [ShaderTextures], shaders:
+     let bake_res = bake_res();
+     let key = deco_bake_cache_key(o.skin_tone, names, bake_res);
+     let body = found.iter().any(|d| crate::peddeco::is_body_upper(d.category));
+-    let legs = found.iter().any(|d| crate::peddeco::skin_slot(d.category) == Some("body lower") && d.projection != 0);
++    // (gta6-dressup) with SIXNG_DECO_OVERLAYS the legs always take their second set, the layout of the projected records
++    let legs = found.iter().any(|d| crate::peddeco::skin_slot(d.category) == Some("body lower") && (d.projection != 0 || deco_overlay_dir().is_some()));
+     // Per layer: for non-skin (garment) decorations whose record lives in a
+     // secondary UV set (typically TEXCOORD_1), the UV set index to map from
+     // the garment's own UV0 mesh triangles.
+@@ -5078,7 +5160,7 @@ fn bake_decorations(a: &ArchiveInfo, shader_tex: &mut [ShaderTextures], shaders:
+             st.decorations = Some(rec);
+             continue;
+         }
+-        let cached = out.exists() && !(o.force && crate::ttpf::first_write_this_run(&out));
++        let cached = out.exists() && !(o.force && crate::ttpf::first_write_this_run(&out)) && deco_overlay_dir().is_none();
+         let made = if cached {
+             Ok(crate::peddeco::PbrStats::default())
+         } else {
+@@ -5277,6 +5359,13 @@ fn bake_decorations(a: &ArchiveInfo, shader_tex: &mut [ShaderTextures], shaders:
+                 } else {
+                     spec_img.as_mut().map(crate::peddeco::SpecTarget::SkinSpec)
+                 };
++                // (gta6-dressup) one overlay per decoration instead of one baked texture
++                if let Some(odir) = deco_overlay_dir() {
++                    let counts: Vec<usize> = found.iter().map(|d| crate::peddeco::masked(&d.layers).len()).collect();
++                    write_deco_overlays(&odir, part.unwrap_or(""), &skin, &found, &counts, &layers, &per_layer, &per_uv, &decal, tone, bake_space)?;
++                    texture::save_png(&out, &skin.rgba, skin.w, skin.h)?;
++                    return Ok(crate::peddeco::PbrStats::default());
++                }
+                 let stats = crate::peddeco::bake_pbr_mapped(
+                     &mut skin,
+                     crate::peddeco::PbrTargets {
+@@ -5349,7 +5438,11 @@ fn bake_decorations(a: &ArchiveInfo, shader_tex: &mut [ShaderTextures], shaders:
+             }
+         };
+         rec["applied"] = done.into();
+-        if done {
++        // (gta6-dressup) with SIXNG_DECO_OVERLAYS the part keeps its own texture and UV set:
++        // the overlays go on at draw time, read through the layout's UV set
++        if done && deco_overlay_dir().is_some() {
++            rec["overlays"] = true.into();
++        } else if done {
+             st.base = Some(replace_uri_filename(&base, &out.file_name().unwrap().to_string_lossy()));
+             rec["png"] = rel(&o.out, &out).into();
+             if any_garment && ov_out.exists() {
+diff --git i/crates/sixng-core/src/shops.rs w/crates/sixng-core/src/shops.rs
+index b82db40..85d1781 100644
+--- i/crates/sixng-core/src/shops.rs
++++ w/crates/sixng-core/src/shops.rs
+@@ -173,6 +173,9 @@ pub struct ItemStyling {
+     pub hair_colour_set: Option<String>,
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub material_map_preset: Option<String>,
++    /// (gta6-dressup) strand items: the painted under-layer set (tag `023e5a2f`)
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub layer_set: Option<String>,
+ }
+ 
+ fn is_false(b: &bool) -> bool {
+@@ -1866,6 +1869,36 @@ fn build_catalog(game_root: &Path, work: &Path) -> Result<ShopCatalog> {
+         Err(msg) => (None, false, Some(msg)),
+     };
+ 
++    // Local debug (gta6-dressup): dump the raw wardrobe items and Tier B maps.
++    if let Some(dump) = std::env::var_os("SIXNG_DUMP_TIERB") {
++        let hx = |m: &HashMap<u32, u32>| -> serde_json::Map<String, serde_json::Value> {
++            m.iter().map(|(k, v)| (format!("{k:08x}"), serde_json::json!(format!("{v:08x}")))).collect()
++        };
++        let items: Vec<serde_json::Value> = raw_items
++            .iter()
++            .map(|r| {
++                serde_json::json!({
++                    "id": format!("{:08x}", r.id),
++                    "parent": format!("{:08x}", r.parent),
++                    "category": format!("{:08x}", r.category),
++                    "preset": format!("{:08x}", r.preset),
++                    "guid": format!("{:016x}", r.asset_guid),
++                    "tags": r.tags.iter().map(|(k, v)| (format!("{k:08x}"), v.iter().map(|x| format!("{x:08x}")).collect::<Vec<_>>())).collect::<Vec<_>>(),
++                })
++            })
++            .collect();
++        let tb = tier_b.as_ref().map(|tb| {
++            serde_json::json!({
++                "catalog_labels": hx(&tb.catalog_labels),
++                "menu_item_labels": hx(&tb.menu_item_labels),
++                "prices": tb.prices.iter().map(|(k, v)| (format!("{k:08x}"), serde_json::json!(v))).collect::<serde_json::Map<_, _>>(),
++                "item_menu_cats": tb.item_menu_cats.iter().map(|(k, v)| (format!("{k:08x}"), serde_json::json!(v.iter().map(|x| format!("{x:08x}")).collect::<Vec<_>>()))).collect::<serde_json::Map<_, _>>(),
++                "shop_type_items": tb.shop_type_items.iter().map(|(k, v)| (format!("{k:08x}"), serde_json::json!(v.iter().map(|x| format!("{x:08x}")).collect::<Vec<_>>()))).collect::<serde_json::Map<_, _>>(),
++            })
++        });
++        let _ = std::fs::write(dump, serde_json::to_vec(&serde_json::json!({"items": items, "tier_b": tb})).unwrap_or_default());
++    }
++
+     // 4. Collect all text-table hashes we want to resolve dynamically from `data.rpf`.
+     let mut want_text: HashSet<u32> = HashSet::new();
+     for r in &raw_items {
+@@ -2020,6 +2053,7 @@ fn build_catalog(game_root: &Path, work: &Path) -> Result<ShopCatalog> {
+         let hair_preset = chain_tag_first(&chain, crate::hairtone::TAG).map(|h| format!("{h:08x}"));
+         let hair_colour_set = chain_tag_first(&chain, hashes::TAG_HAIR_COLOUR_SET).map(|h| format!("{h:08x}"));
+         let material_map_preset = chain_tag_first(&chain, hashes::TAG_MAT_MAP_PRESET).map(|h| format!("{h:08x}"));
++        let layer_set = chain_tag_first(&chain, 0x023e_5a2f).map(|h| format!("{h:08x}"));
+ 
+         let styling = ItemStyling {
+             preset,
+@@ -2035,6 +2069,7 @@ fn build_catalog(game_root: &Path, work: &Path) -> Result<ShopCatalog> {
+             hair_preset,
+             hair_colour_set,
+             material_map_preset,
++            layer_set,
+         };
+         let styling_opt = (styling.has_visual_override()
+             || styling.colour_tag.is_some()
